@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto Report Screenshotter</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 2rem 1rem;
+    }
+    .container { max-width: 860px; margin: 0 auto; display: grid; gap: 1.5rem; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    p.sub { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.95rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+    .card h2 { margin: 0 0 0.75rem; font-size: 1.1rem; }
+    .sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; }
+    .session-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .badge.ok { background: rgba(16,185,129,0.18); color: var(--green); }
+    .badge.warn { background: rgba(245,158,11,0.18); color: var(--amber); }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.25rem; }
+    input, select {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.55rem 0.75rem;
+      font-size: 0.95rem;
+    }
+    input:focus, select:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 0.95rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    button.danger { background: rgba(239,68,68,0.2); color: var(--red); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .target-row {
+      display: grid;
+      grid-template-columns: 150px 1fr auto;
+      gap: 0.6rem;
+      margin-bottom: 0.6rem;
+    }
+    .dates-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+    #logBox {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      height: 220px;
+      overflow-y: auto;
+      font-family: ui-monospace, monospace;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+    }
+    .download-btn {
+      display: inline-block;
+      margin-top: 0.75rem;
+      background: var(--green);
+      color: #022c22;
+      text-decoration: none;
+      padding: 0.6rem 1.1rem;
+      border-radius: 8px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div>
+      <h1>Auto Report Screenshotter</h1>
+      <p class="sub">Scrape Instagram, Facebook, and YouTube posts in a month-year range, capture whole-window screenshots, and export a 3-column Word (.docx) table.</p>
+    </div>
+
+    <div class="card">
+      <h2>1. Platform Login Sessions</h2>
+      <p class="sub" style="margin-bottom:0.75rem">Instagram &amp; Facebook usually require login. Open a browser window, log in, then click Save Session.</p>
+      <div class="sessions" id="sessions"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Date Range (Month-Year) &amp; Profiles</h2>
+      <div class="dates-grid">
+        <div>
+          <label for="startYM">Start Month-Year (MM-YYYY)</label>
+          <input id="startYM" type="text" placeholder="01-2026" />
+        </div>
+        <div>
+          <label for="endYM">End Month-Year (MM-YYYY, optional)</label>
+          <input id="endYM" type="text" placeholder="03-2026" />
+        </div>
+      </div>
+
+      <label>Profiles (URL, @username, or name to search)</label>
+      <div id="targets"></div>
+      <div class="row" style="margin-top:0.5rem; justify-content:space-between;">
+        <button type="button" class="secondary" onclick="addTarget()">+ Add Profile</button>
+        <button type="button" id="runBtn" onclick="startJob()">Start Scraping &amp; Build Report</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Progress &amp; Download</h2>
+      <div id="logBox">Ready.</div>
+      <div id="downloadArea"></div>
+    </div>
+  </div>
+
+  <script>
+    const PLATFORMS = ["instagram", "facebook", "youtube"];
+
+    async function refreshSessions() {
+      const res = await fetch("/api/sessions");
+      const data = await res.json();
+      const root = document.getElementById("sessions");
+      root.innerHTML = "";
+      for (const p of PLATFORMS) {
+        const st = data[p];
+        const box = document.createElement("div");
+        box.className = "session-box";
+        box.innerHTML = `
+          <div class="row" style="justify-content:space-between;">
+            <strong style="text-transform:capitalize;">${p}</strong>
+            <span class="badge ${st.logged_in ? "ok" : "warn"}">${st.logged_in ? "Saved" : "Not saved"}</span>
+          </div>
+          <div class="row">
+            <button type="button" class="secondary" onclick="openLogin('${p}')">${st.login_open ? "Window Open" : "Open Login"}</button>
+            <button type="button" onclick="saveLogin('${p}')" ${st.login_open ? "" : "disabled"}>Save Session</button>
+          </div>
+        `;
+        root.appendChild(box);
+      }
+    }
+
+    async function openLogin(platform) {
+      await fetch(`/api/sessions/${platform}/login`, { method: "POST" });
+      await refreshSessions();
+    }
+
+    async function saveLogin(platform) {
+      await fetch(`/api/sessions/${platform}/save`, { method: "POST" });
+      await refreshSessions();
+    }
+
+    function addTarget(platform = "instagram", value = "") {
+      const row = document.createElement("div");
+      row.className = "target-row";
+      row.innerHTML = `
+        <select>
+          <option value="instagram" ${platform === "instagram" ? "selected" : ""}>Instagram</option>
+          <option value="facebook" ${platform === "facebook" ? "selected" : ""}>Facebook</option>
+          <option value="youtube" ${platform === "youtube" ? "selected" : ""}>YouTube</option>
+        </select>
+        <input type="text" placeholder="URL or @username or page name" value="${value}" />
+        <button type="button" class="danger" onclick="this.parentElement.remove()">Remove</button>
+      `;
+      document.getElementById("targets").appendChild(row);
+    }
+
+    function appendLog(msg) {
+      const box = document.getElementById("logBox");
+      box.textContent += `\n${msg}`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function startJob() {
+      const startYM = document.getElementById("startYM").value.trim();
+      const endYM = document.getElementById("endYM").value.trim();
+      const rows = Array.from(document.querySelectorAll(".target-row"));
+      const targets = rows
+        .map(r => ({
+          platform: r.querySelector("select").value,
+          profile_input: r.querySelector("input").value.trim(),
+        }))
+        .filter(t => t.profile_input.length > 0);
+
+      if (!startYM || targets.length === 0) {
+        alert("Please enter a Start Month-Year (MM-YYYY) and at least one profile.");
+        return;
+      }
+
+      document.getElementById("runBtn").disabled = true;
+      document.getElementById("downloadArea").innerHTML = "";
+      document.getElementById("logBox").textContent = "Starting job...";
+
+      const res = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          start_month_year: startYM,
+          end_month_year: endYM || null,
+          targets,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        appendLog(`Validation error: ${err.detail}`);
+        document.getElementById("runBtn").disabled = false;
+        return;
+      }
+
+      const { job_id } = await res.json();
+      const es = new EventSource(`/api/jobs/${job_id}/events`);
+      es.onmessage = (ev) => {
+        const data = JSON.parse(ev.data);
+        if (data.type === "log") {
+          appendLog(data.message);
+        } else if (data.type === "done") {
+          es.close();
+          document.getElementById("runBtn").disabled = false;
+          document.getElementById("downloadArea").innerHTML =
+            `<a class="download-btn" href="/api/jobs/${job_id}/download">Download Word Report (.docx) — ${data.post_count} post(s)</a>`;
+        } else if (data.type === "error") {
+          es.close();
+          document.getElementById("runBtn").disabled = false;
+          appendLog(`Job failed: ${data.error}`);
+        }
+      };
+    }
+
+    addTarget("instagram");
+    refreshSessions();
+  </script>
+</body>
+</html>

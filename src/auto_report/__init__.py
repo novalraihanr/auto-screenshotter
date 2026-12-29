@@ -1,0 +1,1 @@
+"""Auto Report Screenshotter package."""
